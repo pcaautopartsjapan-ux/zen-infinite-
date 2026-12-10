@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0a121c"><title>ZEN SYSTEM • Infinite Evolution</title><link rel="stylesheet" href="style.css"></head>
+<body><main>
+<header><div class="brand"><span class="sigil" aria-hidden="true">∞</span><div><small>INFINITE EVOLUTION</small><h1>ZEN SYSTEM</h1></div></div><span class="badge">V0.2 · ต้นแบบ</span></header>
+<section class="hud" aria-label="สถานะผู้เล่น">
+<div><small>นักล่า <b id="level"></b></small><progress id="xp" aria-label="ประสบการณ์" max="100"></progress><small id="form"></small></div>
+<div><small>พลังชีวิต <b id="hptext"></b></small><progress id="hp" aria-label="พลังชีวิต" max="100"></progress><small id="weapon"></small></div>
+<div class="gold"><small>ทอง</small><b id="gold"></b></div></section>
+<section class="arena" aria-label="สนามประลอง"><canvas id="arena" aria-label="สนามต่อสู้มุมบน">เกมต้องใช้เบราว์เซอร์ที่รองรับ Canvas</canvas><div class="location"><small>สนาม 01</small><strong>ป่าสนธยา</strong></div><div id="stick" class="stick" aria-label="จอยบังคับทิศทาง"><span id="knob"></span></div><button id="attack" type="button"><span aria-hidden="true">✦</span> โจมตี</button></section>
+<p id="log" role="status">ออกล่ามอนสเตอร์และเก็บไอเทมที่ดรอป</p>
+<nav aria-label="เมนู"><button data-panel="gear">อุปกรณ์</button><button data-panel="shop">ตลาด NPC</button><button data-panel="evolve">วิวัฒนาการ</button></nav>
+<footer><a href="../index.html">กลับ V0.1</a><span>เดิน WASD / ลูกศร · โจมตี Space</span></footer>
+<dialog id="panel"><header><h2 id="panel-title"></h2><button id="close" aria-label="ปิด">✕</button></header><div id="content"></div></dialog>
+</main><script type="module" src="game.mjs"></script></body></html>
