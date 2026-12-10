@@ -1,0 +1,1 @@
+{"name":"zen-system-v02","version":"0.2.0","private":true,"type":"module","scripts":{"test":"node --test tests/core.test.mjs tests/runtime.test.mjs","test:browser":"node tests/browser.mjs","start":"python3 -m http.server 8080 --bind 127.0.0.1"}}

@@ -1,0 +1,29 @@
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+> zen-system-v02@0.2.0 test
+> node --test tests/core.test.mjs tests/runtime.test.mjs
+
+✔ V0.2 uses a separate save key and complete starter equipment (1.358061ms)
+✔ all four weapons equip and change attack configuration (0.367543ms)
+✔ requirements reject high level gear without mutation (0.264047ms)
+✔ armor and charm contribute to derived stats (0.336005ms)
+✔ exact XP boundaries and evolution every ten levels (0.302184ms)
+✔ progression exceeds safe integer levels without precision loss or per-level loops (1.098071ms)
+✔ kill awards gold XP loot and advances zone after five kills (0.31988ms)
+✔ inventory is bounded, rewards continue when full (0.261453ms)
+✔ NPC buy/sell pricing, idempotency and stale offers (0.45929ms)
+✔ cannot sell equipped gear, overspend or buy past capacity (0.423646ms)
+✔ save roundtrip preserves exact state and never accepts malformed state (2.266967ms)
+✔ save validation rejects colliding next-id counter (0.364578ms)
+✔ down-equipping at one HP preserves life and respects health ratio (0.120441ms)
+✔ runtime lifecycle with synthetic DOM: pause, real combat, equipment, save, modal and conflict (231.477128ms)
+✔ corrupt save is preserved, recovery cancel does not replace it, confirmed recovery works (3.782395ms)
+✔ valid save reload restores equipment, exact level and gold; V0.1 untouched (2.84091ms)
+ℹ tests 16
+ℹ suites 0
+ℹ pass 16
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3173.746115
