@@ -1,0 +1,96 @@
+{
+  "scope": "Work V0.2 candidate; paths relative to v02/; manifest excludes itself",
+  "v01_git_blob": "a15fb0e4c75032aefe4636c07498ddf12325b706",
+  "files": [
+    {
+      "path": ".gitignore",
+      "bytes": 57,
+      "sha256": "99869b8c47e62b99c5f2d9827d68e81235131182596e9485336fb5e73029023f"
+    },
+    {
+      "path": "README.md",
+      "bytes": 4240,
+      "sha256": "93bf225f8243210bd764171b2b045f58e32e9a01a1bbeed35aa41bb4307ca9fb"
+    },
+    {
+      "path": "docs/ACCEPTANCE.md",
+      "bytes": 2629,
+      "sha256": "1c37135f3cc9963ddcffe8ab575ee9784e7204b0baaff153cbfe1fa7a66639af"
+    },
+    {
+      "path": "docs/ARCHITECTURE.md",
+      "bytes": 2005,
+      "sha256": "c063ce25012b5f3250df491626be86566b5a99420ed3ed2ee266e3111a9f53b1"
+    },
+    {
+      "path": "docs/SCOPE_GAPS.md",
+      "bytes": 2541,
+      "sha256": "e43dad5dd85aded7f13f96b5daa74d398332c93e4814bca30e6358ed3d6cd8b5"
+    },
+    {
+      "path": "docs/TEST_EVIDENCE.md",
+      "bytes": 2387,
+      "sha256": "47d702150a35896284cfe6ccf6ba646dccf352af5e689600714240a0d4b0acdf"
+    },
+    {
+      "path": "docs/W_REVIEW_PACKET.md",
+      "bytes": 3132,
+      "sha256": "e9d8477dafe3d5b52bc8387a184762c21b20ccb9ebe5b93950052db0d5e73a1a"
+    },
+    {
+      "path": "evidence/arena-render-node.png",
+      "bytes": 132487,
+      "sha256": "34f8b21c49c9735e46ba4bf068e32169a2c1600b2a07e30e317549fe49b2bafd"
+    },
+    {
+      "path": "evidence/node-tests.txt",
+      "bytes": 1635,
+      "sha256": "0de731da4563bb3a53b2d1ed4db2394e396361151e6c8b614c163efd62a1fe64"
+    },
+    {
+      "path": "index.html",
+      "bytes": 4189,
+      "sha256": "78bce6b1bbdced5819e5469a9952e034436124fa21a97e1fedca01237760cdc8"
+    },
+    {
+      "path": "package.json",
+      "bytes": 246,
+      "sha256": "4f428d13c1d9c28c8eef8e4ff52c003a11dc4803330bfdc0459ad67dabb01ec7"
+    },
+    {
+      "path": "src/core.js",
+      "bytes": 7157,
+      "sha256": "154263b668f6d11d39c3553176b1ee53ace09cf87b05727359ef5d08a8d8c0f1"
+    },
+    {
+      "path": "src/game.js",
+      "bytes": 30475,
+      "sha256": "d3c3d5fa5e58b35cbffe3c9e10c39e3b84353087857a5b370257e224391905f8"
+    },
+    {
+      "path": "src/style.css",
+      "bytes": 10040,
+      "sha256": "cbf3f23a44d7b9e699f5af2cffe600074759dc9de465187f7479a74463c16ff8"
+    },
+    {
+      "path": "tests/browser.mjs",
+      "bytes": 2589,
+      "sha256": "097f51e0127a15649dd21402305957226aa2f130e2a639aa64798204b27d9057"
+    },
+    {
+      "path": "tests/core.test.mjs",
+      "bytes": 4791,
+      "sha256": "ed153d65b7118f95f856a895ca13b7ab190f05feda13bb406cf5545793b27532"
+    },
+    {
+      "path": "tests/runtime.test.mjs",
+      "bytes": 5766,
+      "sha256": "f2f92476c307f5b506e45b3635c18ce0033e2f44098c7ca54096e0eade6edfb6"
+    },
+    {
+      "path": "v01/index.html",
+      "bytes": 2673,
+      "sha256": "15adac571e7c1abfadbb42cba5c770451bb6d2836a6d0fe32707c507da54a313"
+    }
+  ]
+}
