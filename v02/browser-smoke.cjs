@@ -1,6 +1,9 @@
 const assert=require('node:assert/strict');
+const {mkdir}=require('node:fs/promises');
+const {join}=require('node:path');
 const {chromium,devices}=require('playwright');
 const url=process.env.ZEN_TEST_URL||'http://127.0.0.1:8765/v02/';
+const screenshotDir=process.env.ZEN_SCREENSHOT_DIR;
 (async()=>{
  const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||undefined,args:['--no-sandbox']});
  try{
@@ -12,6 +15,11 @@ const url=process.env.ZEN_TEST_URL||'http://127.0.0.1:8765/v02/';
    await page.waitForFunction(()=>document.querySelector('#level').textContent==='Lv. 1');
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
    const canvas=page.locator('canvas');await canvas.screenshot({animations:'disabled'});
+   if(screenshotDir){
+    await mkdir(screenshotDir,{recursive:true});
+    const format=name.toLowerCase().replaceAll(' ','-');
+    await page.screenshot({path:join(screenshotDir,'chromium-'+format+'.png'),fullPage:true,animations:'disabled'});
+   }
    if(name==='Desktop'){
     await page.keyboard.down('d');await page.waitForTimeout(180);await page.keyboard.up('d');
     await page.keyboard.down('Space');
@@ -34,7 +42,9 @@ const url=process.env.ZEN_TEST_URL||'http://127.0.0.1:8765/v02/';
     for(const box of [stick,attack,skill,dodge])assert.ok(box.width>=44&&box.height>=44);
     assert.ok(stick.x+stick.width<Math.min(attack.x,skill.x,dodge.x));
     const client=await ctx.newCDPSession(page);
-    const movement={x:stick.x+stick.width/2+9,y:stick.y+stick.height/2,id:1};
+    // Keep moving above the dead zone without running past the first enemy
+    // before the three starter-sword hits can land.
+    const movement={x:stick.x+stick.width/2+6,y:stick.y+stick.height/2,id:1};
     const strike={x:attack.x+attack.width/2,y:attack.y+attack.height/2,id:2};
     try{
      await client.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[movement]});

@@ -32,7 +32,8 @@ const known = (k) => typeof k === 'string' && Object.hasOwn(items,k);
 export const saveKey = 'zen-system-v02';
 export const start = () => ({version:1,level:1,xp:0,gold:28,tier:0,kills:0,tokens:0,difficulty:'standard',traits:{force:0,guard:0,agility:0},bag:{sword:1,coat:1},gear:{weapon:'sword',armor:'coat',charm:null}});
 const valid = (x) => Number.isSafeInteger(x) && x >= 0;
-export const need = s => 20 + 10*s.level;
+const xpBase = 20, xpPerLevel = 10;
+export const need = s => xpBase + xpPerLevel*s.level;
 export const evolveLevel = s => 2 + s.tier;
 export const evolveCost = s => 20 + 12*s.tier;
 export const stats = s => {
@@ -49,28 +50,64 @@ export function withinLane(dx,dy,angle,length,halfWidth){
  const across=dy*Math.cos(angle)-dx*Math.sin(angle);
  return along>=0&&along<=length&&Math.abs(across)<=halfWidth;
 };
-export function decode(raw){
- const fresh=start();
- try {
-  const a=JSON.parse(raw);
-  if(!a || a.version!==1 || !['level','xp','gold','tier','kills'].every(k=>valid(a[k])) || !a.level || a.xp>=need(a)) return fresh;
-  for(const k of Object.keys(items)) if(valid(a.bag?.[k]) && a.bag[k]) fresh.bag[k]=a.bag[k];
-  for(const k of Object.keys(fresh.bag)) if(!(valid(a.bag?.[k])&&a.bag[k])) delete fresh.bag[k];
-  for(const slot of Object.keys(fresh.gear)){
-   const k=a.gear?.[slot];
-   if(known(k)&&items[k].slot===slot&&fresh.bag[k]&&a.level>=items[k].lv) fresh.gear[slot]=k;
-   else if(slot!=='charm') fresh.bag[fresh.gear[slot]]=Math.max(1,fresh.bag[fresh.gear[slot]]??0);
-  }
-  for(const k of ['level','xp','gold','tier','kills']) fresh[k]=a[k];
-  if(valid(a.tokens))fresh.tokens=a.tokens;
-  if(typeof a.difficulty==='string'&&Object.hasOwn(difficulties,a.difficulty))fresh.difficulty=a.difficulty;
-  if(Object.keys(traits).every(k=>valid(a.traits?.[k])) &&
-   Object.keys(traits).reduce((sum,k)=>sum+a.traits[k],0)<=Math.floor(a.tier/5)){
-   for(const k of Object.keys(traits))fresh.traits[k]=a.traits[k];
-  }
-  return fresh;
- } catch {return fresh;}
+const record = value => value!==null&&typeof value==='object'&&!Array.isArray(value);
+function readSave(raw){
+ if(raw===null)return {kind:'missing',state:start(),revision:0};
+ const corrupt={kind:'corrupt'};
+ let data;
+ try{data=JSON.parse(raw);}catch{return corrupt;}
+ if(!record(data)||!valid(data.version))return corrupt;
+ if(data.version!==1)return {kind:'unsupported'};
+ const fields=['level','xp','gold','tier','kills'];
+ if(!fields.every(key=>valid(data[key]))||!data.level||data.xp>=need(data))return corrupt;
+ if(!record(data.bag)||!Object.entries(data.bag).every(([key,value])=>known(key)&&valid(value)&&value>0))return corrupt;
+ if(!record(data.gear))return corrupt;
+
+ const state=start();
+ for(const slot of Object.keys(state.gear)){
+  const key=data.gear[slot];
+  if(slot==='charm'&&key===null)continue;
+  if(!known(key)||items[key].slot!==slot||!data.bag[key]||data.level<items[key].lv)return corrupt;
+  state.gear[slot]=key;
+ }
+ state.bag={...data.bag};
+ for(const key of fields)state[key]=data[key];
+ if(Object.hasOwn(data,'tokens')){
+  if(!valid(data.tokens))return corrupt;
+  state.tokens=data.tokens;
+ }
+ if(Object.hasOwn(data,'difficulty')){
+  if(typeof data.difficulty!=='string'||!Object.hasOwn(difficulties,data.difficulty))return corrupt;
+  state.difficulty=data.difficulty;
+ }
+ if(Object.hasOwn(data,'traits')){
+  const traitKeys=Object.keys(traits);
+  if(!record(data.traits)||!traitKeys.every(key=>valid(data.traits[key])))return corrupt;
+  for(const key of traitKeys)state.traits[key]=data.traits[key];
+  if(traitChoices(state)<0)return corrupt;
+ }
+ const revision=Object.hasOwn(data,'revision')?data.revision:0;
+ if(!valid(revision))return corrupt;
+ return {kind:'valid',state,revision};
 }
+export function decode(raw){return readSave(raw).state??start();}
+function gainExperience(s, reward){
+ const available=BigInt(s.xp)+BigInt(reward);
+ const level=BigInt(s.level), step=BigInt(xpPerLevel);
+ const firstCost=BigInt(xpBase)+step*level;
+ const cost=levels=>levels*firstCost+step*levels*(levels-1n)/2n;
+ // Level costs form an arithmetic series. Find the affordable level count
+ // without walking every level or rounding large intermediate XP totals.
+ let earned=0n, tooMany=available/firstCost+1n;
+ while(tooMany-earned>1n){
+  const middle=(earned+tooMany)/2n;
+  if(cost(middle)<=available)earned=middle;
+  else tooMany=middle;
+ }
+ const nextLevel=Number(level+earned), remaining=Number(available-cost(earned));
+ return valid(nextLevel)&&valid(remaining)?{level:nextLevel,xp:remaining}:null;
+}
+
 // The UI emits domain commands. The local adapter owns state; a future authenticated
 // server can validate the same command intents. Combat rewards are local-only today.
 export function apply(s,action){
@@ -91,33 +128,135 @@ export function apply(s,action){
  case 'buy':
   if(!it||it.reward||it.slot==='material'||s.gold<it.price||s.bag[k])return false;
   s.gold-=it.price;s.bag[k]=1;return true;
- case 'sell':
+ case 'sell': {
   if(!it||it.reward||!s.bag[k]||(s.gear[it.slot]===k&&s.bag[k]===1))return false;
-  if(--s.bag[k]===0)delete s.bag[k];s.gold+=Math.floor(it.price/2);return true;
+  const gold=s.gold+Math.floor(it.price/2);
+  if(!valid(gold))return false;
+  if(--s.bag[k]===0)delete s.bag[k];
+  s.gold=gold;return true;
+ }
  case 'unequipCharm':
   if(!s.gear.charm)return false;s.gear.charm=null;return true;
- case 'evolve':
-  if(s.level<evolveLevel(s)||s.gold<evolveCost(s))return false;
-  s.gold-=evolveCost(s);s.tier++;return true;
+ case 'evolve': {
+  const cost=evolveCost(s), tier=s.tier+1;
+  if(!valid(cost)||!valid(tier)||s.level<evolveLevel(s)||s.gold<cost)return false;
+  s.gold-=cost;s.tier=tier;return true;
+ }
  case 'victory': {
   if(!valid(action.xp)||!valid(action.gold))return false;
-  if(action.boss===true)s.tokens++;
-  s.kills++;s.xp+=action.xp;s.gold+=action.gold;
-  while(s.xp>=need(s)){s.xp-=need(s);s.level++;}
+  const gold=s.gold+action.gold, kills=s.kills+1, tokens=s.tokens+Number(action.boss===true);
+  if(!valid(gold)||!valid(kills)||!valid(tokens))return false;
+  const experience=gainExperience(s,action.xp);
+  if(!experience)return false;
+  Object.assign(s,experience,{gold,kills,tokens});
   return true;
  }
- case 'pickup':
-  if(!it)return false;s.bag[k]=(s.bag[k]??0)+1;return true;
+ case 'pickup': {
+  if(!it)return false;
+  const count=(s.bag[k]??0)+1;
+  if(!valid(count))return false;
+  s.bag[k]=count;return true;
+ }
  default:return false;
  }
 }
-export function localAdapter(storage){
- let raw=null, persistent=true;
- try{raw=storage.getItem(saveKey);}catch{persistent=false;}
- const state=decode(raw);
- return {state, command(action){if(!apply(state,action))return false;
-  try{storage.setItem(saveKey,JSON.stringify(state));}catch{persistent=false;} return true;
- },get persistent(){return persistent;}};
+export function localAdapter(storage,locks){
+ const state=start();
+ let status='pending', raw=null, revision=0, recoveryRaw=null, release=null, closed=false;
+ const lockName=saveKey+'-writer';
+
+ function releaseLock(){
+  release?.();
+  release=null;
+ }
+
+ function load(blocked){
+  try{raw=storage.getItem(saveKey);}catch{status='unreadable';releaseLock();return;}
+  const saved=readSave(raw);
+  if(saved.state){Object.assign(state,saved.state);revision=saved.revision;}
+  else recoveryRaw=raw;
+  status=blocked??(saved.state?'saved':saved.kind);
+ }
+
+ const ready=new Promise(resolve=>{
+  function unavailable(){
+   releaseLock();
+   if(status==='pending')load('unavailable');
+   else if(status==='saved')status='unavailable';
+   resolve();
+  }
+  try{
+   const request=locks.request(lockName,{mode:'exclusive',ifAvailable:true},lock=>{
+    if(closed){resolve();return;}
+    if(!lock){load('busy');resolve();return;}
+    if(lock.name!==lockName||lock.mode!=='exclusive'){unavailable();return;}
+    // Keep the exclusive lock until this page leaves. Read latest bytes only
+    // after acquisition so a new writer never starts from a preview snapshot.
+    const lifetime=new Promise(end=>{release=end;});
+    load();
+    resolve();
+    return lifetime;
+   });
+   request.catch(unavailable);
+  }catch{unavailable();}
+ });
+
+ function current(){
+  try{
+   // Compare the whole revision, including legacy bytes without a revision field.
+   if(storage.getItem(saveKey)===raw)return true;
+   status='stale';
+  }catch{status='unreadable';}
+  recoveryRaw=null;
+  releaseLock();
+  return false;
+ }
+
+ function write(next,nextRevision){
+  const encoded=JSON.stringify({...next,revision:nextRevision});
+  if(readSave(encoded).kind!=='valid')return 'rejected';
+  try{storage.setItem(saveKey,encoded);}catch{status='write-failed';releaseLock();return 'temporary';}
+  raw=encoded;revision=nextRevision;status='saved';
+  return 'saved';
+ }
+
+ function canResetRecovery(){
+  return !!release&&(status==='corrupt'||status==='unsupported')&&recoveryRaw!==null;
+ }
+
+ return {
+  state,ready,
+  get status(){return status;},
+  get persistent(){return status==='saved';},
+  get recoveryRaw(){return recoveryRaw;},
+  get canResetRecovery(){return canResetRecovery();},
+  command(action){
+   if(status==='pending'||closed)return 'rejected';
+   const next={...state,bag:{...state.bag},gear:{...state.gear},traits:{...state.traits}};
+   if(!apply(next,action))return 'rejected';
+   let result='temporary';
+   if(status==='saved'){
+    if(!release||!current())return 'rejected';
+    result=write(next,revision+1);
+    if(result==='rejected')return result;
+   }
+   Object.assign(state,next);
+   return result;
+  },
+  resetRecovery(expectedRaw){
+   if(!canResetRecovery()||expectedRaw!==recoveryRaw||!current())return 'rejected';
+   const next=start();
+   if(write(next,1)!=='saved')return 'rejected';
+   Object.assign(state,next);
+   recoveryRaw=null;
+   return 'saved';
+  },
+  close(){
+   closed=true;
+   status='unavailable';
+   releaseLock();
+  }
+ };
 }
 export function inArc(angle,target,arc){return Math.abs(Math.atan2(Math.sin(target-angle),Math.cos(target-angle)))<=arc;}
 export function rollDrop(roll,variant,level){

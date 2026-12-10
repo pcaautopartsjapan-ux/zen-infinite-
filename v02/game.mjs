@@ -1,7 +1,14 @@
 import {items,stats,need,evolveLevel,evolveCost,localAdapter,inArc,rollDrop,skills,traits,traitChoices,difficulties,rarities,withinLane} from './core.mjs';
+import {createHuntClock} from './hunt-clock.mjs';
 const $=id=>document.getElementById(id), canvas=$('arena'), ctx=canvas.getContext('2d');
-let storage;try{storage=window.localStorage;}catch{}
-const api=localAdapter(storage), s=api.state;
+let storage, locks;
+try{storage=window.localStorage;}catch{}
+try{locks=navigator.locks;}catch{}
+const api=localAdapter(storage,locks);
+await api.ready;
+const s=api.state;
+window.addEventListener('pagehide',()=>api.close());
+window.addEventListener('pageshow',e=>{if(e.persisted)location.reload();});
 const p={x:0,y:0,a:0,hp:stats(s).hp,move:0,flash:0};
 const mobs=[], drops=[], shots=[], fx=[], zones=[];
 const keys=new Set(), stick=$('stick'), knob=$('knob');
@@ -17,14 +24,35 @@ const routes={
  risky:{name:'ทางเสี่ยง',enemies:[[78,10,0],[150,-128,1],[233,-246,2]],boss:[240,-395]}
 };
 let joy={id:null,x:0,y:0}, facing=false, hold=null, cd=0, clock=0, previous=0, panel=null;
-let run, skillCd=0, dodgeCd=0, immunity=0, boon=0;
+let run, huntClock, skillCd=0, dodgeCd=0, immunity=0, boon=0;
+let exportedRaw=null;
 const dialog=$('panel'), num=n=>new Intl.NumberFormat('en',{notation:n>=10000?'compact':'standard'}).format(n);
-function say(msg){$('log').textContent=msg+(api.persistent?'':' · บันทึกไม่ได้ในเบราว์เซอร์นี้');}
+const saveMessages={
+ busy:'อีกแท็บกำลังใช้งานเซฟ',
+ unavailable:'เบราว์เซอร์ไม่สามารถยืนยันสิทธิ์เขียนเซฟ',
+ unreadable:'อ่านเซฟไม่ได้',
+ corrupt:'เซฟเสียหรือข้อมูลไม่ถูกต้อง',
+ unsupported:'เกมเวอร์ชันนี้เปิดเซฟนี้ไม่ได้',
+ 'write-failed':'เขียนเซฟไม่สำเร็จ',
+ stale:'เซฟเปลี่ยนไปจากข้อมูลที่เปิดอยู่'
+};
+function syncSaveStatus(){
+ const status=$('save-status');
+ if(status.dataset.status===api.status)return;
+ status.dataset.status=api.status;
+ status.hidden=api.persistent;
+ $('save-message').textContent=api.persistent?'':saveMessages[api.status]+' · เล่นชั่วคราวได้ ความคืบหน้าจะไม่ถูกบันทึก';
+ if(panel==='save'||panel==='save-confirm'){panel='save';renderPanel();}
+}
+function say(msg,result){
+ $('log').textContent=msg+(result==='temporary'?' · ความคืบหน้าชั่วคราว ยังไม่ได้บันทึก':'');
+}
 function hud(){
  const st=stats(s);
  $('level').textContent='Lv. '+num(s.level);$('form').textContent='ร่างวิวัฒน์ '+num(s.tier)+' · ชนะ '+num(s.kills);
  $('hptext').textContent=num(Math.ceil(p.hp))+'/'+num(Math.ceil(st.hp));$('weapon').textContent=st.weapon.name;
- $('quest').textContent=run.status==='active'?(run.fragments<3?'เศษดาว '+run.fragments+'/3':'ปราบผู้พิทักษ์รากดาว')+' · '+routes[run.route].name:run.status==='won'?'สำเร็จ · ได้เหรียญผู้พิทักษ์':'หมดเวลา · เริ่มรอบใหม่ได้';
+ const bossResult={saved:'ได้เหรียญผู้พิทักษ์',temporary:'ได้เหรียญชั่วคราว',rejected:'ไม่ได้รับเหรียญ'};
+ $('quest').textContent=run.status==='active'?(run.fragments<3?'เศษดาว '+run.fragments+'/3':'ปราบผู้พิทักษ์รากดาว')+' · '+routes[run.route].name:run.status==='won'?'สำเร็จ · '+bossResult[run.bossReward]:'หมดเวลา · เริ่มรอบใหม่ได้';
  $('gold').textContent=num(s.gold);$('hp').value=100*p.hp/st.hp;$('xp').value=100*s.xp/need(s);
 }
 function spawnMob(x,y,kind,fragment=false){
@@ -34,7 +62,9 @@ function spawnMob(x,y,kind,fragment=false){
 }
 function startRun(route){
  mobs.length=drops.length=shots.length=fx.length=zones.length=0;
- run={route,difficulty:s.difficulty,remaining:300,fragments:0,status:'active',started:false,spawn:5};
+ run={route,difficulty:s.difficulty,fragments:0,status:'active',started:false,spawn:5};
+ huntClock=createHuntClock();
+ $('timer').textContent='5:00';
  Object.assign(p,{x:0,y:0,a:0,hp:stats(s).hp,move:0,flash:0});
  cd=skillCd=dodgeCd=immunity=boon=0;
  for(const [x,y,kind] of routes[route].enemies)spawnMob(x,y,kind,true);
@@ -44,17 +74,21 @@ function startRun(route){
 startRun('safe');
 function command(type,item){
  const before=stats(s).hp;
- if(!api.command({type,item,value:item})) return;
+ const result=api.command({type,item,value:item});
+ syncSaveStatus();
+ if(result==='rejected'){say('ทำรายการไม่สำเร็จ · ข้อมูลเดิมยังอยู่');return;}
  if(type==='evolve'){
   fx.push({x:p.x,y:p.y,r:95,life:.65,max:.65,color:'#98f8dd'});
-  say('วิวัฒน์สำเร็จ! ร่างขั้น '+num(s.tier)+(traitChoices(s)>0?' · เลือกพรสวรรค์ได้':''));
+  say('วิวัฒน์สำเร็จ! ร่างขั้น '+num(s.tier)+(traitChoices(s)>0?' · เลือกพรสวรรค์ได้':''),result);
  }else{
   const message={buy:'ซื้อแล้ว: '+items[item]?.name,sell:'ขายแล้ว: '+items[item]?.name,
    equip:'สวมใส่: '+items[item]?.name,unequipCharm:'ถอดเครื่องประดับแล้ว',
    trait:'เลือก '+traits[item]?.name,difficulty:'ใช้ระดับใหม่เมื่อเริ่มรอบถัดไป',redeem:'แลกตราผู้พิทักษ์แล้ว'};
-  say(message[type]);
+  say(message[type],result);
  }
- p.hp=clamp(p.hp+Math.max(0,stats(s).hp-before),1,stats(s).hp);
+ const maximum=stats(s).hp;
+ const growthHeal=type==='evolve'||type==='trait'?Math.max(0,maximum-before):0;
+ p.hp=Math.min(p.hp+growthHeal,maximum);
  hud(); renderPanel();
 }
 function row(title,sub,label,action,disabled=false){
@@ -62,10 +96,54 @@ function row(title,sub,label,action,disabled=false){
  line.className='item';copy.append(title);hint.textContent=sub;copy.append(hint);button.textContent=label;button.disabled=disabled;button.addEventListener('click',action);line.append(copy,button);$('content').append(line);
 }
 function intro(t){const el=document.createElement('p');el.className='intro';el.textContent=t;$('content').append(el);}
+function saveButton(id,label,action,disabled=false){
+ const button=document.createElement('button');
+ button.id=id;button.type='button';button.textContent=label;button.onclick=action;button.disabled=disabled;
+ $('content').append(button);
+}
+function exportSave(){
+ const raw=api.recoveryRaw;
+ if(raw===null)return;
+ const url=URL.createObjectURL(new Blob([raw],{type:'text/plain;charset=utf-8'}));
+ const link=document.createElement('a');
+ link.href=url;link.download='zen-system-v02-original-save.txt';
+ link.click();
+ setTimeout(()=>URL.revokeObjectURL(url),1000);
+ exportedRaw=raw;
+ renderPanel();
+}
+function renderSavePanel(){
+ $('panel-title').textContent='จัดการเซฟ';
+ if(panel==='save-confirm'){
+  intro('การยืนยันจะเขียนทับเซฟเดิมด้วยเซฟเริ่มต้น และความคืบหน้าชั่วคราวจะหายไป ตรวจว่าดาวน์โหลดสำเนาเซฟเดิมแล้วก่อนยืนยัน');
+  saveButton('save-reset-cancel','ยกเลิก',()=>{panel='save';renderPanel();});
+  saveButton('save-reset-confirm','ยืนยันเขียนทับด้วยเซฟเริ่มต้น',()=>{
+   const result=api.resetRecovery(exportedRaw);
+   exportedRaw=null;
+   syncSaveStatus();
+   if(result==='saved'){
+    startRun('safe');say('สร้างเซฟเริ่มต้นและบันทึกแล้ว');dialog.close();
+   }else{panel='save';renderPanel();intro('เริ่มเซฟใหม่ไม่สำเร็จ');}
+  },!api.canResetRecovery||exportedRaw!==api.recoveryRaw);
+  return;
+ }
+ intro(saveMessages[api.status]??'เซฟพร้อมใช้งาน');
+ if(api.recoveryRaw!==null){
+  intro('ดาวน์โหลดสำเนาข้อมูลเดิมก่อน หากต้องการแทนที่ด้วยเซฟเริ่มต้น');
+  saveButton('save-export','ดาวน์โหลดเซฟเดิม',exportSave);
+  saveButton('save-reset','เริ่มเซฟใหม่',()=>{panel='save-confirm';renderPanel();},
+   !api.canResetRecovery||exportedRaw!==api.recoveryRaw);
+ }
+ if(!api.persistent){
+  intro('การโหลดใหม่จะทิ้งความคืบหน้าชั่วคราวและอ่านเซฟล่าสุด');
+  saveButton('save-reload','โหลดเซฟล่าสุด',()=>location.reload());
+ }
+}
 function details(it){return rarities[it.rarity]+' · Lv. '+it.lv+(it.speed?' · ความเร็ว '+Math.round(it.speed*100)+'%':'')+(it.power?' · พลัง +'+it.power:'')+(it.def?' · เกราะ +'+it.def:'')+(it.hp?' · HP +'+it.hp:'');}
 function renderPanel(){
  $('content').replaceChildren();
- if(panel==='gear'){
+ if(panel==='save'||panel==='save-confirm')renderSavePanel();
+ else if(panel==='gear'){
   $('panel-title').textContent='อุปกรณ์';
   const a=stats(s);intro('พลังโจมตี '+num(Math.round(a.damage))+' · ป้องกัน '+num(a.def)+' · HP สูงสุด '+num(Math.ceil(a.hp)));
   for(const [k,it] of Object.entries(items)){
@@ -106,9 +184,18 @@ function renderPanel(){
 }
 function clearInput(){keys.clear();hold=null;resetStick();}
 function resetStick(){joy={id:null,x:0,y:0};knob.style.transform='';}
-for(const btn of document.querySelectorAll('[data-panel]'))btn.onclick=()=>{clearInput();panel=btn.dataset.panel;renderPanel();dialog.showModal();};
-$('close').onclick=()=>dialog.close();dialog.addEventListener('close',()=>{panel=null;clearInput();});window.addEventListener('blur',clearInput);
-document.addEventListener('visibilitychange',()=>{if(document.hidden)clearInput();});
+function openPanel(name){
+ clearInput();panel=name;dialog.showModal();syncHuntClock();renderPanel();
+}
+for(const btn of document.querySelectorAll('[data-panel]'))btn.onclick=()=>openPanel(btn.dataset.panel);
+$('save-tools').onclick=()=>openPanel('save');
+$('close').onclick=()=>dialog.close();
+dialog.addEventListener('close',()=>{panel=null;clearInput();syncHuntClock();});
+window.addEventListener('blur',clearInput);
+document.addEventListener('visibilitychange',()=>{
+ if(document.hidden)clearInput();
+ syncHuntClock();
+});
 const controls=['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space','ShiftLeft','ShiftRight','KeyE'];
 window.addEventListener('keydown',e=>{if(dialog.open||!controls.includes(e.code)||e.metaKey||e.ctrlKey||e.altKey)return;
  if(e.code==='Space'&&e.target instanceof HTMLButtonElement)return;e.preventDefault();keys.add(e.code);
@@ -126,10 +213,22 @@ for(const [id,action] of [['dodge',dodge],['skill',useSkill]]){
  button.onpointerdown=e=>{if(e.button===0)action();};
  button.onclick=e=>{if(e.detail===0)action();};
 }
+function syncHuntClock(){
+ const now=performance.now();
+ huntClock.setRunning(run.started&&run.status==='active'&&!dialog.open&&!document.hidden,now);
+ if(run.status!=='active')return;
+ const seconds=Math.ceil(huntClock.timeLeft(now)/1000);
+ const label=Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0');
+ if($('timer').textContent!==label)$('timer').textContent=label;
+ if(seconds===0){
+  run.status='lost';hud();say('หมดเวลา · เปิดเมนูออกล่าเพื่อเริ่มรอบใหม่');
+ }
+}
 function ready(){
- if(dialog.open||run.status!=='active')return false;
+ if(dialog.open||document.hidden||run.status!=='active')return false;
  run.started=true;
- return true;
+ syncHuntClock();
+ return run.status==='active';
 }
 function dash(angle,distance){
  p.x=clamp(p.x+Math.cos(angle)*distance,-W,W);
@@ -148,19 +247,21 @@ function hit(m,damage){
  fx.push({x:m.x,y:m.y-26,life:.53,max:.53,color:'#ffe8a6',text:String(Math.round(damage))});
  if(m.hp>0)return;
  const before=s.level,boss=m.kind===3,firstKill=s.kills===0;
- api.command({type:'victory',xp:[17,23,28,95][m.kind],gold:[8,11,14,40][m.kind],boss});
+ const result=api.command({type:'victory',xp:[17,23,28,95][m.kind],gold:[8,11,14,40][m.kind],boss});
+ syncSaveStatus();
  if(boss){
-  run.status='won';
-  say('ปราบผู้พิทักษ์รากดาวแล้ว · ได้ 1 เหรียญสำหรับแลกตรา Rare');
+  run.status='won';run.bossReward=result;syncHuntClock();
+  say('ปราบผู้พิทักษ์รากดาวแล้ว · '+(result==='rejected'?'ไม่ได้รับรางวัลชัยชนะ':'ได้ 1 เหรียญสำหรับแลกตรา Rare'),result);
  }else{
-  const item=firstKill&&!s.bag.ring?'ring':rollDrop(Math.random(),m.kind,s.level);
+  const item=firstKill&&result!=='rejected'&&!s.bag.ring?'ring':rollDrop(Math.random(),m.kind,s.level);
   drops.push({x:m.x,y:m.y,item});
   if(m.fragment)drops.push({x:m.x+19,y:m.y,fragment:true});
-  say('ชนะ '+types[m.kind].name+' · เดินเก็บของที่ดรอป');
+  const reward=result==='rejected'?'ไม่ได้รับรางวัลชัยชนะ · ':'';
+  say('ชนะ '+types[m.kind].name+' · '+reward+'เดินเก็บของที่ดรอป',result);
  }
  if(s.level>before){
   p.hp=stats(s).hp;
-  if(!boss)say('เลเวลขึ้น! Lv. '+num(s.level)+' · เดินเก็บของที่ดรอป');
+  if(!boss)say('เลเวลขึ้น! Lv. '+num(s.level)+' · เดินเก็บของที่ดรอป',result);
  }
  hud();
 }
@@ -253,11 +354,6 @@ function updateEnemy(m,dt){
 function update(dt){
  clock+=dt;
  if(run.status!=='active'){updateEffects(dt);return;}
- if(run.started){
-  run.remaining=Math.max(0,run.remaining-dt);
-  $('timer').textContent=Math.floor(Math.ceil(run.remaining)/60)+':'+String(Math.ceil(run.remaining)%60).padStart(2,'0');
-  if(run.remaining===0){run.status='lost';hud();say('หมดเวลา · เปิดเมนูออกล่าเพื่อเริ่มรอบใหม่');return;}
- }else $('timer').textContent='5:00';
  cd=Math.max(0,cd-dt);skillCd=Math.max(0,skillCd-dt);dodgeCd=Math.max(0,dodgeCd-dt);
  immunity=Math.max(0,immunity-dt);boon=Math.max(0,boon-dt);p.flash=Math.max(0,p.flash-dt);
  const skill=skills[s.gear.weapon];
@@ -267,7 +363,8 @@ function update(dt){
  const x=joy.x+pressed('KeyD','ArrowRight')-pressed('KeyA','ArrowLeft'),y=joy.y+pressed('KeyS','ArrowDown')-pressed('KeyW','ArrowUp');
  facing=Math.hypot(x,y)>.12;
  if(facing){
-  run.started=true;p.a=Math.atan2(y,x);const l=Math.max(1,Math.hypot(x,y)), speed=stats(s).speed;
+  if(!run.started&&!ready())return;
+  p.a=Math.atan2(y,x);const l=Math.max(1,Math.hypot(x,y)), speed=stats(s).speed;
   p.x=clamp(p.x+x/l*dt*speed,-W,W);p.y=clamp(p.y+y/l*dt*speed,-H,H);p.move+=dt*13;
  }else p.move=0;
  if(hold!==null||keys.has('Space'))attempt();
@@ -291,15 +388,25 @@ function update(dt){
  if(run.status!=='active')return;
  for(let i=drops.length-1;i>=0;i--){
   const d=drops[i];
-  if(Math.hypot(p.x-d.x,p.y-d.y)>=24)continue;
-  drops.splice(i,1);
+  if(Math.hypot(p.x-d.x,p.y-d.y)>=24){d.pickupRejected=false;continue;}
   if(d.fragment){
+   drops.splice(i,1);
    run.fragments++;
    if(run.route==='risky')boon=25;
    if(run.fragments===3){spawnMob(...routes[run.route].boss,3);say('ผู้พิทักษ์รากดาวปรากฏทางเหนือ');}
    else say('เก็บเศษดาว '+run.fragments+'/3'+(boon>0?' · พลังโจมตี +3 ชั่วคราว':''));
    hud();
-  }else{api.command({type:'pickup',item:d.item});say('เก็บ '+items[d.item].name+' แล้ว');}
+  }else if(!d.pickupRejected){
+   const result=api.command({type:'pickup',item:d.item});
+   syncSaveStatus();
+   if(result==='rejected'){
+    d.pickupRejected=true;
+    say('ยังเก็บ '+items[d.item].name+' ไม่ได้');
+   }else{
+    drops.splice(i,1);
+    say('เก็บ '+items[d.item].name+' แล้ว',result);
+   }
+  }
  }
  updateEffects(dt);
  if(run.started&&mobs.length<3&&(run.spawn-=dt)<=0){
@@ -407,5 +514,11 @@ function draw(){
   else {ctx.beginPath();ctx.arc(f.x,f.y,f.r*(.84+.16*(1-f.life/f.max)),f.a===undefined?0:f.a-f.arc,f.a===undefined?Math.PI*2:f.a+f.arc);ctx.strokeStyle=f.color;ctx.lineWidth=f.a===undefined?3:6;ctx.stroke();}
  }ctx.globalAlpha=1;ctx.restore();
 }
-function frame(t){const dt=Math.min(.035,(t-(previous||t))/1000);previous=t;if(!dialog.open&&!document.hidden)update(dt);draw();requestAnimationFrame(frame);}
-hud();if(!api.persistent)say('เล่นได้ แต่ความคืบหน้าจะไม่ถูกบันทึก');requestAnimationFrame(frame);
+function frame(t){
+ const dt=Math.min(.035,(t-(previous||t))/1000);
+ previous=t;
+ syncSaveStatus();syncHuntClock();
+ if(!dialog.open&&!document.hidden)update(dt);
+ draw();requestAnimationFrame(frame);
+}
+syncSaveStatus();requestAnimationFrame(frame);
