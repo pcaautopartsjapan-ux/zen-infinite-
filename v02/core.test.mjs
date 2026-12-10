@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {apply,start,stats,decode,localAdapter,saveKey,inArc,rollDrop,evolveCost,evolveLevel} from './core.mjs';
+import {apply,start,stats,decode,localAdapter,saveKey,inArc,rollDrop,evolveCost,evolveLevel,traitChoices,withinLane,rarities} from './core.mjs';
 
 test('shop and inventory enforce ownership, level and no selling the only equipped item',()=>{
  const s=start();s.gold=100;
@@ -43,4 +43,41 @@ test('loot uses candidate items and attack arcs wrap across pi',()=>{
  assert.equal(rollDrop(.12,0,2),'spear');
  assert.equal(inArc(Math.PI-.02,-Math.PI+.03,.1),true);
  assert.equal(inArc(0,Math.PI,.5),false);
+});
+test('legacy saves retain progress and gain one trait choice per five completed evolutions',()=>{
+ const legacy={...start(),level:40,tier:10};
+ delete legacy.traits;
+ delete legacy.difficulty;
+ delete legacy.tokens;
+ const s=decode(JSON.stringify(legacy));
+ assert.equal(s.level,40);
+ assert.equal(traitChoices(s),2);
+ assert.equal(s.difficulty,'standard');
+ assert.equal(apply(s,{type:'trait',value:'constructor'}),false);
+ assert.equal(apply(s,{type:'trait',value:'guard'}),true);
+ assert.equal(apply(s,{type:'trait',value:'agility'}),true);
+ assert.equal(apply(s,{type:'trait',value:'force'}),false);
+ assert.equal(stats(s).def,stats({...legacy,traits:start().traits}).def+1);
+ assert.ok(stats(s).speed>stats({...legacy,traits:start().traits}).speed);
+ assert.deepEqual(decode(JSON.stringify(s)),s);
+});
+test('five boss victories guarantee the Rare reward and difficulty persists',()=>{
+ const s=start();
+ assert.equal(apply(s,{type:'difficulty',value:'constructor'}),false);
+ assert.equal(apply(s,{type:'difficulty',value:'veteran'}),true);
+ for(let i=0;i<4;i++)apply(s,{type:'victory',xp:95,gold:40,boss:true});
+ assert.equal(apply(s,{type:'redeem'}),false);
+ apply(s,{type:'victory',xp:95,gold:40,boss:true});
+ assert.equal(apply(s,{type:'redeem'}),true);
+ assert.equal(s.tokens,0);
+ assert.equal(apply(s,{type:'equip',item:'guardian'}),true);
+ assert.equal(apply(s,{type:'sell',item:'guardian'}),false);
+ assert.deepEqual(decode(JSON.stringify(s)),s);
+ assert.deepEqual(rarities,['Common','Uncommon','Rare','Epic','Legendary','Mythic','Divine','Infinite']);
+});
+test('directional telegraphs hit only inside the drawn forward lane',()=>{
+ assert.equal(withinLane(20,80,Math.PI/2,100,25),true);
+ assert.equal(withinLane(30,80,Math.PI/2,100,25),false);
+ assert.equal(withinLane(0,-1,Math.PI/2,100,25),false);
+ assert.equal(withinLane(0,101,Math.PI/2,100,25),false);
 });
